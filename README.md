@@ -32,8 +32,16 @@ btterm
 | tecla | o que faz |
 |---|---|
 | `↑` `↓` (ou `←` `→`, `j` `k`) | troca de ativo; a lista rola e o gráfico grande acompanha |
+| `1` `2` `3` `4` `5` `6` | período do gráfico: 1 mês, 3 meses, 6 meses, 1 ano, 2 anos, 5 anos |
+| `[` `]` | diminui / aumenta o período um passo |
 | `r` | busca tudo de novo agora |
 | `q` | sai |
+
+O período escolhido aparece entre `‹ ›` no título do gráfico, e vale também para os
+mini-gráficos da lista — o cabeçalho daquela coluna muda junto (`1M`, `6M`, `5A`…). A troca é
+instantânea: o programa baixa **5 anos de fechamentos de uma vez** (custa o mesmo que baixar 6
+meses, uma requisição por ativo) e recorta na hora, sem ir à rede de novo. O rodapé do gráfico
+mostra quanto o ativo andou **naquele período** e em quantos pregões.
 
 As cotações se atualizam sozinhas a cada 30 segundos; os dados do Banco Central, a cada 30 minutos.
 

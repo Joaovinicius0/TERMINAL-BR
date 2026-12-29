@@ -30,6 +30,17 @@ VERMELHO = "#fc5c65"
 AMBAR = "#ffb000"
 CINZA = "#7f8c8d"
 
+# periodos do grafico: rotulo, dias corridos (None = tudo) e nome por extenso
+PERIODOS: list[tuple[str, int | None, str]] = [
+    ("1M", 30, "ÚLTIMO MÊS"),
+    ("3M", 90, "ÚLTIMOS 3 MESES"),
+    ("6M", 180, "ÚLTIMOS 6 MESES"),
+    ("1A", 365, "ÚLTIMO ANO"),
+    ("2A", 730, "ÚLTIMOS 2 ANOS"),
+    ("5A", None, "ÚLTIMOS 5 ANOS"),
+]
+PERIODO_PADRAO = 2  # 6M
+
 # etiqueta curta de cada grupo, mostrada na primeira linha dele
 TAG_GRUPO = {
     "ÍNDICE": "IDX",
@@ -111,19 +122,32 @@ class PainelGrafico(Widget):
     def __init__(self) -> None:
         super().__init__()
         self.ativo: Ativo | None = None
+        self.periodo: int = PERIODO_PADRAO
 
-    def mostrar(self, ativo: Ativo | None) -> None:
+    def seletor(self) -> str:
+        """Barrinha de periodos, com o atual entre colchetes."""
+        # Sem colchetes: o titulo da borda passa por markup e "[1M]" viraria tag.
+        return " ".join(
+            f"‹{rot}›" if i == self.periodo else f" {rot} "
+            for i, (rot, _, _) in enumerate(PERIODOS)
+        )
+
+    def mostrar(self, ativo: Ativo | None, periodo: int | None = None) -> None:
+        if periodo is not None:
+            self.periodo = periodo
         self.ativo = ativo
+        rotulo, dias, _nome = PERIODOS[self.periodo]
         if ativo is None:
             self.border_title = "GRÁFICO"
             self.border_subtitle = ""
         else:
             self.border_title = (
                 f"{ativo.grupo} · {ativo.simbolo} · {ativo.rotulo}"
-                f" · {ativo.moeda} · ÚLTIMOS 6 MESES"
+                f" · {ativo.moeda} ──  {self.seletor()}"
             )
             if ativo.fechamentos:
-                primeiro, ultimo = ativo.fechamentos[0], ativo.fechamentos[-1]
+                datas, fechamentos = ativo.serie(dias)
+                primeiro, ultimo = fechamentos[0], fechamentos[-1]
                 variacao = (ultimo / primeiro - 1.0) * 100.0 if primeiro else None
                 selo = " · cache" if ativo.do_cache else ""
                 if ativo.ao_vivo and ativo.hora_dado:
@@ -131,8 +155,9 @@ class PainelGrafico(Widget):
                 else:
                     quando = f"fech. {data_br(ativo.data_dado)}"
                 self.border_subtitle = (
-                    f"Fonte: {fonte_mercado.FONTE} · {quando}"
-                    f" · no período {pct(variacao)}{selo}"
+                    f"{fonte_mercado.FONTE} · {quando} · {rotulo}: {pct(variacao)}"
+                    f" em {len(fechamentos)} pregões{selo}"
+                    " · teclas 1 a 6, ou ‹ › com os colchetes"
                 )
             else:
                 self.border_subtitle = f"Fonte: {fonte_mercado.FONTE} · sem serie"
@@ -148,11 +173,12 @@ class PainelGrafico(Widget):
                 f"Sem série histórica para {ativo.simbolo}.\nMotivo: {motivo}",
                 style=VERMELHO,
             )
-        primeiro, ultimo = ativo.fechamentos[0], ativo.fechamentos[-1]
+        datas, fechamentos = ativo.serie(PERIODOS[self.periodo][1])
+        primeiro, ultimo = fechamentos[0], fechamentos[-1]
         cor = VERDE if ultimo >= primeiro else VERMELHO
         return grafico_linha(
-            ativo.fechamentos,
-            ativo.datas,
+            fechamentos,
+            datas,
             largura=self.size.width,
             altura=self.size.height,
             casas=ativo.casas,
@@ -165,6 +191,12 @@ class TerminalBR(App):
     TITLE = "BTERM BR"
 
     BINDINGS = [
+        *[
+            Binding(str(i + 1), f"periodo({i})", rot, show=False)
+            for i, (rot, _, _) in enumerate(PERIODOS)
+        ],
+        Binding("[", "periodo_passo(-1)", "Período menor", show=False),
+        Binding("]", "periodo_passo(1)", "Período maior", show=False),
         Binding("r", "atualizar", "Atualizar"),
         Binding("q", "quit", "Sair"),
         Binding("ctrl+c", "quit", "Sair", show=False),
@@ -172,6 +204,7 @@ class TerminalBR(App):
 
     def __init__(self) -> None:
         super().__init__()
+        self.periodo: int = PERIODO_PADRAO
         self.ativos: list[Ativo] = [
             Ativo(a.chave, a.rotulo, a.simbolo, a.grupo, a.moeda, a.casas)
             for a in fonte_mercado.UNIVERSO
@@ -203,7 +236,7 @@ class TerminalBR(App):
         tabela.add_column("TICKER", width=10, key="ticker")
         tabela.add_column("ÚLTIMO", width=11, key="ultimo")
         tabela.add_column("VAR% DIA", width=9, key="var")
-        tabela.add_column("6 MESES", width=14, key="spark")
+        tabela.add_column(PERIODOS[self.periodo][0], width=14, key="spark")
         tabela.add_column("DADO DE", width=13, key="data")
         for ativo in self.ativos:
             tabela.add_row(
@@ -239,6 +272,22 @@ class TerminalBR(App):
         self.set_interval(1, self.pintar_barra)
         self.set_interval(30, self.buscar_mercado)
         self.set_interval(1800, self.buscar_bcb)
+
+    # ------------------------------------------------------------- periodo
+    def action_periodo(self, indice: int) -> None:
+        if 0 <= indice < len(PERIODOS) and indice != self.periodo:
+            self.periodo = indice
+            self.aplicar_periodo()
+
+    def action_periodo_passo(self, passo: int) -> None:
+        novo = min(len(PERIODOS) - 1, max(0, self.periodo + passo))
+        self.action_periodo(novo)
+
+    def aplicar_periodo(self) -> None:
+        self.query_one(PainelGrafico).mostrar(
+            self.query_one(PainelGrafico).ativo, self.periodo
+        )
+        self.pintar_lista()
 
     # ------------------------------------------------------------- buscas
     def action_atualizar(self) -> None:
@@ -310,7 +359,7 @@ class TerminalBR(App):
         vivos = sum(1 for a in self.ativos if a.ao_vivo)
         if vivos:
             barra.append(f" ● {vivos} cotados hoje ", style=VERDE)
-        barra.append(" [↑↓] ativo  [r] atualizar  [q] sair", style=CINZA)
+        barra.append(" [↑↓] ativo  [1-6] período  [r] atualizar  [q] sair", style=CINZA)
         self.query_one("#barra", Static).update(barra)
 
     def _por_chave(self, chave: str) -> Ativo | None:
@@ -367,6 +416,10 @@ class TerminalBR(App):
         tabela = self.query_one("#lista", ListaAtivos)
         datas = {a.data_dado for a in self.ativos if a.data_dado}
         ultima = max(datas) if datas else None
+        try:
+            tabela.columns["spark"].label = Text(PERIODOS[self.periodo][0])
+        except Exception as exc:
+            self.log(f"não consegui renomear a coluna do gráfico: {exc}")
         vivos = sum(1 for a in self.ativos if a.ao_vivo)
         tabela.border_subtitle = (
             f"{fonte_mercado.FONTE} · ● = cotação de hoje, com a hora ({vivos}/{len(self.ativos)})"
@@ -385,8 +438,9 @@ class TerminalBR(App):
                 rotulo.append(" ✖", style=VERMELHO)
             preco = Text(num(ativo.preco, ativo.casas), style="bold white")
             variacao = Text(pct(ativo.var_pct), style=f"bold {cor_var(ativo.var_pct)}")
+            recorte = ativo.serie(PERIODOS[self.periodo][1])[1]
             mini = Text(
-                sparkline(ativo.fechamentos, 14) if ativo.fechamentos else "·" * 14,
+                sparkline(recorte, 14) if recorte else "·" * 14,
                 style=cor_var(ativo.var_pct),
             )
             if ativo.ao_vivo and ativo.hora_dado:
@@ -569,12 +623,12 @@ class TerminalBR(App):
         except Exception:
             chave = self.ativos[0].chave if self.ativos else None
         if chave:
-            self.query_one(PainelGrafico).mostrar(self._por_chave(chave))
+            self.query_one(PainelGrafico).mostrar(self._por_chave(chave), self.periodo)
 
     def on_data_table_row_highlighted(self, evento: DataTable.RowHighlighted) -> None:
         chave = evento.row_key.value
         if chave:
-            self.query_one(PainelGrafico).mostrar(self._por_chave(chave))
+            self.query_one(PainelGrafico).mostrar(self._por_chave(chave), self.periodo)
 
 
 def executar() -> None:

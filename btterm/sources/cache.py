@@ -22,8 +22,11 @@ CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "bt
 CACHE_FILE = CACHE_DIR / "ultimo_dado.json"
 
 
-def _now_iso() -> str:
+def agora_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+_now_iso = agora_iso  # nome antigo, ainda usado por put()
 
 
 def load() -> dict[str, Any]:

@@ -11,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 import yfinance as yf
 
@@ -19,8 +19,14 @@ from . import cache
 
 FONTE = "Yahoo Finance (yfinance)"
 
-# Periodo do grafico grande: ultimos meses de fechamentos diarios.
-PERIODO_HISTORICO = "6mo"
+# Buscamos 5 anos de fechamentos diarios de uma vez. Custa o mesmo que 6 meses
+# (uma requisicao por ativo) e deixa a troca de periodo na tela instantanea,
+# sem ir na rede de novo.
+PERIODO_HISTORICO = "5y"
+
+# Quanto do historico vai para o cache em disco. Menos que a serie inteira,
+# para o arquivo nao crescer demais; o que passa disso so existe online.
+PONTOS_EM_CACHE = 400
 
 
 @dataclass
@@ -47,6 +53,18 @@ class Ativo:
     @property
     def ok(self) -> bool:
         return self.preco is not None
+
+    def serie(self, dias: int | None = None) -> tuple[list[str], list[float]]:
+        """Recorte da serie pelos ultimos `dias` corridos. None = tudo."""
+        if dias is None or not self.datas:
+            return self.datas, self.fechamentos
+        corte = (date.today() - timedelta(days=dias)).strftime("%Y-%m-%d")
+        for i, d in enumerate(self.datas):
+            if d >= corte:
+                if len(self.datas) - i < 2:  # nunca menos de dois pontos
+                    return self.datas[-2:], self.fechamentos[-2:]
+                return self.datas[i:], self.fechamentos[i:]
+        return self.datas[-2:], self.fechamentos[-2:]
 
 
 UNIVERSO: list[Ativo] = [
@@ -176,18 +194,6 @@ def _buscar_um(ativo: Ativo, tentativas: int = 3) -> Ativo:
                     ativo.ao_vivo = ao_vivo
                     ativo.erro = None
                     ativo.do_cache = False
-                    cache.put(
-                        f"yf:{ativo.chave}",
-                        {
-                            "preco": ativo.preco,
-                            "fechamento_anterior": ativo.fechamento_anterior,
-                            "var_pct": ativo.var_pct,
-                            "data_dado": ativo.data_dado,
-                            "hora_dado": ativo.hora_dado,
-                            "fechamentos": fechamentos[-180:],
-                            "datas": datas[-180:],
-                        },
-                    )
                     return ativo
         except Exception as exc:  # rede, rate limit, simbolo invalido
             ultimo_erro = f"{ativo.simbolo}: {type(exc).__name__}: {exc}"[:160]
@@ -217,7 +223,29 @@ def buscar_cotacoes(ativos: list[Ativo] | None = None) -> list[Ativo]:
     ]
     # Poucas threads de proposito: o Yahoo responde 429 quando se abusa.
     with ThreadPoolExecutor(max_workers=5) as pool:
-        return list(pool.map(_buscar_um, alvos))
+        resultado = list(pool.map(_buscar_um, alvos))
+
+    # Uma gravacao so no fim, em vez de uma por ativo: com 47 ativos a cada
+    # 30 segundos, gravar por ativo reescreveria o arquivo inteiro 47 vezes.
+    dados = cache.load()
+    carimbo = cache.agora_iso()
+    for ativo in resultado:
+        if ativo.erro or ativo.preco is None:
+            continue
+        dados[f"yf:{ativo.chave}"] = {
+            "buscado_em": carimbo,
+            "dado": {
+                "preco": ativo.preco,
+                "fechamento_anterior": ativo.fechamento_anterior,
+                "var_pct": ativo.var_pct,
+                "data_dado": ativo.data_dado,
+                "hora_dado": ativo.hora_dado,
+                "fechamentos": ativo.fechamentos[-PONTOS_EM_CACHE:],
+                "datas": ativo.datas[-PONTOS_EM_CACHE:],
+            },
+        }
+    cache.save(dados)
+    return resultado
 
 
 def agora_hhmm() -> str:
