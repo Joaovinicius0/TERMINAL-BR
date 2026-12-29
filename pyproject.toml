@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "btterm"
+version = "1.0.0"
+description = "Terminal de mercado brasileiro no estilo Bloomberg, com dados do Banco Central e do Yahoo Finance"
+requires-python = ">=3.10"
+dependencies = [
+    "textual>=0.80",
+    "yfinance>=0.2.40",
+    "python-bcb>=0.3.0",
+    "pandas>=2.0",
+]
+
+[project.scripts]
+btterm = "btterm.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["btterm*"]

@@ -1,0 +1,85 @@
+Screen {
+    background: #0b0b0d;
+    color: #e8e8e8;
+}
+
+#barra {
+    height: 1;
+    background: #16161a;
+}
+
+#banda {
+    height: 4;
+    content-align: left middle;
+    overflow: hidden;
+    background: #121216;
+    border-top: solid #2b2b33;
+    border-bottom: solid #2b2b33;
+    padding: 0 1;
+}
+
+#miolo {
+    height: 1fr;
+}
+
+#coluna_esq {
+    width: 1fr;
+}
+
+#lista {
+    height: 45%;
+    min-height: 10;
+    border: round #2b2b33;
+    border-title-color: #ffb000;
+    border-title-style: bold;
+    border-subtitle-color: #7f8c8d;
+    background: #0b0b0d;
+}
+
+#lista > .datatable--header {
+    background: #16161a;
+    color: #ffb000;
+    text-style: bold;
+}
+
+#lista > .datatable--cursor {
+    background: #2a2a35;
+}
+
+#lista {
+    scrollbar-background: #121216;
+    scrollbar-color: #3a3a46;
+    scrollbar-color-hover: #4a4a58;
+    scrollbar-color-active: #ffb000;
+    scrollbar-size-vertical: 1;
+}
+
+PainelGrafico {
+    height: 1fr;
+    min-height: 8;
+    border: round #2b2b33;
+    border-title-color: #ffb000;
+    border-title-style: bold;
+    border-subtitle-color: #7f8c8d;
+    padding: 0 1;
+}
+
+#brasil {
+    width: 46;
+    min-width: 34;
+    border: round #2b2b33;
+    border-title-color: #ffb000;
+    border-title-style: bold;
+    border-subtitle-color: #7f8c8d;
+    padding: 0 1;
+    overflow-y: auto;
+}
+
+#status {
+    height: 6;
+    border: round #2b2b33;
+    border-title-color: #ffb000;
+    border-title-style: bold;
+    padding: 0 1;
+    overflow: hidden;
+}
