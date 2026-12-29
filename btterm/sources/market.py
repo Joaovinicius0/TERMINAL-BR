@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import ThreadPoolExecutor
+from zoneinfo import ZoneInfo
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -36,7 +37,9 @@ class Ativo:
     var_pct: float | None = None
     fechamentos: list[float] = field(default_factory=list)
     datas: list[str] = field(default_factory=list)
-    data_dado: str | None = None     # data do ultimo fechamento (YYYY-MM-DD)
+    data_dado: str | None = None     # data do ultimo ponto (YYYY-MM-DD)
+    hora_dado: str | None = None     # hora da cotacao, quando ela e de hoje
+    ao_vivo: bool = False            # True: a cotacao e do pregao de hoje
     erro: str | None = None
     do_cache: bool = False
     buscado_em: str | None = None    # so quando vem do cache
@@ -106,13 +109,22 @@ UNIVERSO: list[Ativo] = [
 
 
 
+def _hoje_na_bolsa(meta: dict) -> str:
+    """Data de hoje no fuso da bolsa do ativo (YYYY-MM-DD)."""
+    nome = meta.get("exchangeTimezoneName") or "UTC"
+    try:
+        fuso = ZoneInfo(nome)
+    except Exception:
+        fuso = ZoneInfo("UTC")
+    return datetime.now(fuso).strftime("%Y-%m-%d")
+
+
 def _buscar_um(ativo: Ativo, tentativas: int = 3) -> Ativo:
     ultimo_erro = "sem resposta"
     for tentativa in range(tentativas):
         try:
-            hist = yf.Ticker(ativo.simbolo).history(
-                period=PERIODO_HISTORICO, interval="1d", auto_adjust=False
-            )
+            papel = yf.Ticker(ativo.simbolo)
+            hist = papel.history(period=PERIODO_HISTORICO, interval="1d", auto_adjust=False)
             if hist is None or hist.empty:
                 ultimo_erro = f"{ativo.simbolo}: sem dados no Yahoo"
             else:
@@ -123,12 +135,45 @@ def _buscar_um(ativo: Ativo, tentativas: int = 3) -> Ativo:
                 if len(fechamentos) < 2:
                     ultimo_erro = f"{ativo.simbolo}: serie curta demais"
                 else:
+                    datas = [d.strftime("%Y-%m-%d") for d in indices]
+
+                    # Cotacao do pregao em andamento. O candle diario de hoje
+                    # pode ainda nao existir (comeco do pregao) ou estar atras
+                    # do ultimo negocio, entao a cotacao ao vivo manda.
+                    meta = getattr(papel, "history_metadata", None) or {}
+                    preco_vivo = meta.get("regularMarketPrice")
+                    momento = meta.get("regularMarketTime")
+                    hora_dado = None
+                    ao_vivo = False
+                    if preco_vivo is not None and hasattr(momento, "strftime"):
+                        dia_cotacao = momento.strftime("%Y-%m-%d")
+                        # So e cotacao "de hoje" se o dia dela for o dia de hoje
+                        # NA BOLSA do ativo. Sem isso, um mercado que fechou
+                        # ontem passaria por pregao em andamento.
+                        if dia_cotacao != _hoje_na_bolsa(meta):
+                            preco_vivo = None
+                    if preco_vivo is not None and hasattr(momento, "strftime"):
+                        preco_vivo = float(preco_vivo)
+                        if datas[-1] == dia_cotacao:
+                            # o candle de hoje ja existe: a cotacao ao vivo o substitui
+                            fechamentos[-1] = preco_vivo
+                            ao_vivo = True
+                        elif dia_cotacao > datas[-1]:
+                            # pregao aberto e o candle de hoje ainda nao veio
+                            fechamentos.append(preco_vivo)
+                            datas.append(dia_cotacao)
+                            ao_vivo = True
+                        if ao_vivo:
+                            hora_dado = momento.strftime("%H:%M")
+
                     ativo.fechamentos = fechamentos
-                    ativo.datas = [d.strftime("%Y-%m-%d") for d in indices]
+                    ativo.datas = datas
                     ativo.preco = fechamentos[-1]
                     ativo.fechamento_anterior = fechamentos[-2]
                     ativo.var_pct = (fechamentos[-1] / fechamentos[-2] - 1.0) * 100.0
-                    ativo.data_dado = ativo.datas[-1]
+                    ativo.data_dado = datas[-1]
+                    ativo.hora_dado = hora_dado
+                    ativo.ao_vivo = ao_vivo
                     ativo.erro = None
                     ativo.do_cache = False
                     cache.put(
@@ -138,8 +183,9 @@ def _buscar_um(ativo: Ativo, tentativas: int = 3) -> Ativo:
                             "fechamento_anterior": ativo.fechamento_anterior,
                             "var_pct": ativo.var_pct,
                             "data_dado": ativo.data_dado,
+                            "hora_dado": ativo.hora_dado,
                             "fechamentos": fechamentos[-180:],
-                            "datas": ativo.datas[-180:],
+                            "datas": datas[-180:],
                         },
                     )
                     return ativo
@@ -156,9 +202,11 @@ def _buscar_um(ativo: Ativo, tentativas: int = 3) -> Ativo:
         ativo.fechamento_anterior = dado.get("fechamento_anterior")
         ativo.var_pct = dado.get("var_pct")
         ativo.data_dado = dado.get("data_dado")
+        ativo.hora_dado = dado.get("hora_dado")
         ativo.fechamentos = list(dado.get("fechamentos") or [])
         ativo.datas = list(dado.get("datas") or [])
         ativo.do_cache = True
+        ativo.ao_vivo = False
         ativo.buscado_em = buscado_em
     return ativo
 

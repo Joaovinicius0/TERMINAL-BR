@@ -126,8 +126,12 @@ class PainelGrafico(Widget):
                 primeiro, ultimo = ativo.fechamentos[0], ativo.fechamentos[-1]
                 variacao = (ultimo / primeiro - 1.0) * 100.0 if primeiro else None
                 selo = " · cache" if ativo.do_cache else ""
+                if ativo.ao_vivo and ativo.hora_dado:
+                    quando = f"cotação de hoje, {ativo.hora_dado}"
+                else:
+                    quando = f"fech. {data_br(ativo.data_dado)}"
                 self.border_subtitle = (
-                    f"Fonte: {fonte_mercado.FONTE} · fech. {data_br(ativo.data_dado)}"
+                    f"Fonte: {fonte_mercado.FONTE} · {quando}"
                     f" · no período {pct(variacao)}{selo}"
                 )
             else:
@@ -195,12 +199,12 @@ class TerminalBR(App):
         tabela.border_title = "ATIVOS · VARIAÇÃO DO DIA"
         tabela.border_subtitle = f"Fonte: {fonte_mercado.FONTE} · carregando..."
         tabela.add_column("", width=7, key="grupo")
-        tabela.add_column("ATIVO", width=18, key="ativo")
+        tabela.add_column("ATIVO", width=17, key="ativo")
         tabela.add_column("TICKER", width=10, key="ticker")
         tabela.add_column("ÚLTIMO", width=11, key="ultimo")
         tabela.add_column("VAR% DIA", width=9, key="var")
         tabela.add_column("6 MESES", width=14, key="spark")
-        tabela.add_column("DADO DE", width=10, key="data")
+        tabela.add_column("DADO DE", width=13, key="data")
         for ativo in self.ativos:
             tabela.add_row(
                 "",
@@ -232,7 +236,8 @@ class TerminalBR(App):
 
         self.buscar_mercado()
         self.buscar_bcb()
-        self.set_interval(60, self.buscar_mercado)
+        self.set_interval(1, self.pintar_barra)
+        self.set_interval(30, self.buscar_mercado)
         self.set_interval(1800, self.buscar_bcb)
 
     # ------------------------------------------------------------- buscas
@@ -297,12 +302,15 @@ class TerminalBR(App):
 
     # ------------------------------------------------------------ pintura
     def pintar_barra(self) -> None:
-        agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+        agora = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
         barra = Text()
         barra.append(" BTERM BR ", style=f"bold black on {AMBAR}")
         barra.append("  TERMINAL DE MERCADO · BRASIL  ", style="bold white")
-        barra.append(f" {agora} ", style=CINZA)
-        barra.append("  [↑↓] trocar ativo   [r] atualizar   [q] sair", style=CINZA)
+        barra.append(f" {agora} ", style="white")
+        vivos = sum(1 for a in self.ativos if a.ao_vivo)
+        if vivos:
+            barra.append(f" ● {vivos} cotados hoje ", style=VERDE)
+        barra.append(" [↑↓] ativo  [r] atualizar  [q] sair", style=CINZA)
         self.query_one("#barra", Static).update(barra)
 
     def _por_chave(self, chave: str) -> Ativo | None:
@@ -349,15 +357,20 @@ class TerminalBR(App):
         bloco(segunda, "BRENT", "brent", 2, "US$ ")
         bloco(segunda, "OURO", "ouro", 2, "US$ ")
 
+        ibov = self._por_chave("ibov")
+        if ibov is not None and ibov.ao_vivo and ibov.hora_dado:
+            primeira.append(f" ● B3 {ibov.hora_dado}", style=VERDE)
+
         self.query_one("#banda", Static).update(Group(primeira, segunda))
 
     def pintar_lista(self) -> None:
         tabela = self.query_one("#lista", ListaAtivos)
         datas = {a.data_dado for a in self.ativos if a.data_dado}
         ultima = max(datas) if datas else None
+        vivos = sum(1 for a in self.ativos if a.ao_vivo)
         tabela.border_subtitle = (
-            f"Fonte: {fonte_mercado.FONTE} · var. = último fech. ÷ anterior"
-            f" · mais recente: {data_br(ultima)}"
+            f"{fonte_mercado.FONTE} · ● = cotação de hoje, com a hora ({vivos}/{len(self.ativos)})"
+            " · B3 chega com ~15 min de atraso · var. vs fech. anterior"
         )
         visto: set[str] = set()
         for ativo in self.ativos:
@@ -376,7 +389,12 @@ class TerminalBR(App):
                 sparkline(ativo.fechamentos, 14) if ativo.fechamentos else "·" * 14,
                 style=cor_var(ativo.var_pct),
             )
-            dia = Text(data_br(ativo.data_dado), style=CINZA)
+            if ativo.ao_vivo and ativo.hora_dado:
+                partes = (ativo.data_dado or "").split("-")
+                curta = f"{partes[2]}/{partes[1]}" if len(partes) == 3 else ""
+                dia = Text(f"● {curta} {ativo.hora_dado}", style=VERDE)
+            else:
+                dia = Text(data_br(ativo.data_dado), style=CINZA)
             try:
                 tabela.update_cell(ativo.chave, "grupo", marca, update_width=False)
                 tabela.update_cell(ativo.chave, "ativo", rotulo, update_width=False)

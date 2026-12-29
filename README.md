@@ -4,24 +4,12 @@ Um terminal de mercado no estilo Bloomberg, em uma tela só, rodando no seu term
 
 ## Abrir
 
-Precisa de Python 3.10 ou mais novo.
-
 ```bash
-git clone https://github.com/Joaovinicius0/TERMINAL-BR.git
-```
-
-```bash
-cd TERMINAL-BR && pip install -e .
-```
-
-```bash
+pip install -e .
 btterm
 ```
 
-Depois da primeira vez, é só `btterm` — de qualquer pasta. Sem instalar, de dentro do
-projeto, também funciona `python -m btterm`.
-
-Numa rede com proxy ou allowlist, veja a seção **Rede** no fim.
+(ou, sem instalar: `python -m btterm`)
 
 ## A tela
 
@@ -47,7 +35,14 @@ Numa rede com proxy ou allowlist, veja a seção **Rede** no fim.
 | `r` | busca tudo de novo agora |
 | `q` | sai |
 
-As cotações se atualizam sozinhas a cada 60 segundos; os dados do Banco Central, a cada 30 minutos.
+As cotações se atualizam sozinhas a cada 30 segundos; os dados do Banco Central, a cada 30 minutos.
+
+**Sobre "tempo real".** Durante o pregão, o terminal usa a cotação do negócio mais recente que
+a fonte entrega, e não o fechamento de ontem: a linha ganha um `●` verde e a coluna **DADO DE**
+mostra a hora daquela cotação. Mas o Yahoo entrega as cotações da B3 com **cerca de 15 minutos
+de atraso** — então o `●` às 10:27 pode ser lido às 10:42. Isso é limite da fonte, não do
+programa; cripto e câmbio chegam no minuto. Fora do pregão, a linha mostra o último fechamento,
+com a data, sem o `●`.
 
 ## De onde vem cada número
 
